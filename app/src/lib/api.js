@@ -1,13 +1,15 @@
 import { Capacitor } from '@capacitor/core';
 
-const SERVER_KEY = 'aasiom.server';
+// Bump the key's version whenever the default server changes, so old saved addresses (e.g. localhost) are dropped.
+const SERVER_KEY = 'aasiom.server.v2';
+export const DEFAULT_SERVER = 'https://aasiom-table.onrender.com';
 const TOKEN_KEY = 'aasiom.token';
 
 export const isNative = Capacitor.isNativePlatform();
 export const isDesktop = typeof window !== 'undefined' && Boolean(window.aasiomDesktop);
 
 export function getServer() {
-  return (localStorage.getItem(SERVER_KEY) || import.meta.env.VITE_SERVER_URL || 'http://localhost:4000').replace(/\/+$/, '');
+  return (localStorage.getItem(SERVER_KEY) || import.meta.env.VITE_SERVER_URL || DEFAULT_SERVER).replace(/\/+$/, '');
 }
 export function setServer(url) {
   localStorage.setItem(SERVER_KEY, url.trim().replace(/\/+$/, ''));

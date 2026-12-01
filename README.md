@@ -60,7 +60,8 @@ Ready-made builds are in `app/release/`:
 - **Windows:** `Aasiom Table Setup 1.0.0.exe`
 - **Android:** `Aasiom-Table-Android.apk` (debug build — allow "install unknown apps" on the phone)
 
-On the login screen tap **Server: …** and enter your server address.
+The apps connect to **https://aasiom-table.onrender.com** out of the box — install, sign in, done.
+(The login screen's **Server: …** link lets you point the app elsewhere, e.g. a local test server.)
 
 ### Rebuild
 
@@ -74,7 +75,7 @@ npm run android         # sync + open in Android Studio (Build → Generate Sign
 npm run ios:init && npm run ios   # needs a Mac with Xcode
 ```
 
-Set the default server baked into builds with `app/.env` → `VITE_SERVER_URL=https://your-server`.
+The default server is `DEFAULT_SERVER` in `app/src/lib/api.js` (override per build with `VITE_SERVER_URL` in `app/.env`).
 
 ### Develop
 
