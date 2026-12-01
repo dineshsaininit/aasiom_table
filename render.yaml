@@ -1,0 +1,31 @@
+# Render Blueprint — New + → Blueprint → pick this repo.
+services:
+  - type: web
+    name: aasiom-table
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false # paste your Neon connection string when Render asks
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_NAME
+        value: Admin
+      - key: ADMIN_EMAIL
+        value: admin@aasiom.com
+      - key: ADMIN_PASSWORD
+        sync: false # first admin's password (only used if no admin exists yet)
+      - key: MAX_DOC_MB
+        value: "25"
+      - key: TRANSCRIBE_API_KEY
+        sync: false # optional: Groq/OpenAI Whisper key for speech transcription
+      - key: TRANSCRIBE_URL
+        value: https://api.groq.com/openai/v1/audio/transcriptions
+      - key: TRANSCRIBE_MODEL
+        value: whisper-large-v3-turbo

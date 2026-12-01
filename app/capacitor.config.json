@@ -1,0 +1,17 @@
+{
+  "appId": "com.aasiom.table",
+  "appName": "Aasiom Table",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "backgroundColor": "#03110b",
+    "allowMixedContent": true
+  },
+  "ios": {
+    "backgroundColor": "#03110b",
+    "contentInset": "never"
+  }
+}
