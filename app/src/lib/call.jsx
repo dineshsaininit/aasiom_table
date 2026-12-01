@@ -17,6 +17,25 @@ if (import.meta.env.VITE_TURN_URL) {
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const VIDEO = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 }, facingMode: 'user' };
+const CAM_KEY = 'aasiom.camId';
+const MIC_KEY = 'aasiom.micId';
+// Virtual cameras (phone-as-webcam apps, OBS…) are only used when the person picks them.
+const VIRTUAL_CAM = /droidcam|virtual|obs|snap camera|manycam|xsplit|iriun|epoccam|camo/i;
+
+export const cameraConstraints = (id) =>
+  id ? { width: VIDEO.width, height: VIDEO.height, frameRate: VIDEO.frameRate, deviceId: { exact: id } } : VIDEO;
+export const micConstraints = (id) => (id ? { ...AUDIO, deviceId: { exact: id } } : AUDIO);
+
+/** getUserMedia for one device, falling back to the system default if that device is gone. */
+async function openDevice(kind, id) {
+  const make = (devId) => (kind === 'video' ? { video: cameraConstraints(devId) } : { audio: micConstraints(devId) });
+  try {
+    return await navigator.mediaDevices.getUserMedia(make(id));
+  } catch (err) {
+    if (!id) throw err;
+    return navigator.mediaDevices.getUserMedia(make(''));
+  }
+}
 
 let reactionSeq = 0;
 
@@ -44,6 +63,38 @@ export function CallProvider({ children }) {
   stateRef.current = local;
   const inCallRef = useRef(false);
   const meetingIdRef = useRef(null);
+
+  // ── device selection ──
+  const [devices, setDevices] = useState({ cams: [], mics: [] });
+  const [camId, setCamId] = useState(() => localStorage.getItem(CAM_KEY) || '');
+  const [micId, setMicId] = useState(() => localStorage.getItem(MIC_KEY) || '');
+  const camIdRef = useRef(camId);
+  const micIdRef = useRef(micId);
+  camIdRef.current = camId;
+  micIdRef.current = micId;
+
+  const refreshDevices = useCallback(async () => {
+    const list = (await navigator.mediaDevices?.enumerateDevices?.().catch(() => [])) || [];
+    const cams = list.filter((d) => d.kind === 'videoinput' && d.deviceId);
+    const mics = list.filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'communications');
+    setDevices({ cams, mics });
+    // No camera chosen yet → prefer a real webcam over virtual ones (labels are known once permission is granted).
+    if (!localStorage.getItem(CAM_KEY) && cams.some((c) => c.label)) {
+      const real = cams.find((c) => !VIRTUAL_CAM.test(c.label));
+      if (real && real.deviceId !== camIdRef.current) {
+        camIdRef.current = real.deviceId;
+        setCamId(real.deviceId);
+      }
+    }
+    return { cams, mics };
+  }, []);
+
+  useEffect(() => {
+    refreshDevices();
+    const md = navigator.mediaDevices;
+    md?.addEventListener?.('devicechange', refreshDevices);
+    return () => md?.removeEventListener?.('devicechange', refreshDevices);
+  }, [refreshDevices]);
 
   const audioTrack = () => tracks.current.mic;
   const videoTrack = () => tracks.current.screen || tracks.current.cam;
@@ -224,19 +275,24 @@ export function CallProvider({ children }) {
       if (inCallRef.current || joining || !socket) return;
       setJoining(true);
       try {
-        let stream = null;
+        await refreshDevices();
+        let micStreamNew = null;
+        let camStreamNew = null;
         try {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO, video: cam ? VIDEO : false });
+          micStreamNew = await openDevice('audio', micIdRef.current);
         } catch {
+          toast("Microphone isn't available — you can still listen, chat and watch.", 'error');
+        }
+        if (cam) {
           try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
-            if (cam) toast("Camera isn't available — joining with audio only.");
+            camStreamNew = await openDevice('video', camIdRef.current);
           } catch {
-            toast("Microphone isn't available — you can still listen, chat and watch.", 'error');
+            toast("Camera isn't available — joining with audio only.");
           }
         }
-        tracks.current.mic = stream?.getAudioTracks()[0] || null;
-        tracks.current.cam = stream?.getVideoTracks()[0] || null;
+        tracks.current.mic = micStreamNew?.getAudioTracks()[0] || null;
+        tracks.current.cam = camStreamNew?.getVideoTracks()[0] || null;
+        refreshDevices();
         if (tracks.current.mic) tracks.current.mic.enabled = mic;
         const startState = { mic: Boolean(tracks.current.mic) && mic, cam: Boolean(tracks.current.cam), screen: false, hand: false };
 
@@ -308,7 +364,7 @@ export function CallProvider({ children }) {
     let mic = tracks.current.mic;
     if (!mic) {
       try {
-        const s = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
+        const s = await openDevice('audio', micIdRef.current);
         mic = tracks.current.mic = s.getAudioTracks()[0];
         await replaceAll('audio', mic);
         refreshPreview();
@@ -332,13 +388,61 @@ export function CallProvider({ children }) {
       return;
     }
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: VIDEO });
+      const s = await openDevice('video', camIdRef.current);
       tracks.current.cam = s.getVideoTracks()[0];
       if (!tracks.current.screen) await replaceAll('video', tracks.current.cam);
       refreshPreview();
       sendState({ cam: true });
     } catch {
       toast('Camera permission was denied or the camera is busy.', 'error');
+    }
+  };
+
+  /** Pick a camera. Mid-meeting the new camera replaces the old one for everyone, no reconnect needed. */
+  const switchCamera = async (id) => {
+    setCamId(id);
+    camIdRef.current = id;
+    localStorage.setItem(CAM_KEY, id);
+    const old = tracks.current.cam;
+    if (!inCallRef.current || !old) return;
+    // Stop the old one first: many phones can't open front and back cameras at the same time.
+    old.stop();
+    try {
+      const s = await openDevice('video', id);
+      tracks.current.cam = s.getVideoTracks()[0];
+    } catch {
+      toast("Couldn't open that camera — it may be in use by another app.", 'error');
+      tracks.current.cam = null;
+      sendState({ cam: false });
+    }
+    if (!tracks.current.screen) await replaceAll('video', tracks.current.cam);
+    refreshPreview();
+  };
+
+  /** Cycle to the next camera (front ↔ back on phones). */
+  const flipCamera = () => {
+    const cams = devices.cams;
+    if (cams.length < 2) return;
+    const i = cams.findIndex((c) => c.deviceId === (tracks.current.cam?.getSettings().deviceId || camIdRef.current));
+    switchCamera(cams[(i + 1) % cams.length].deviceId);
+  };
+
+  const switchMic = async (id) => {
+    setMicId(id);
+    micIdRef.current = id;
+    localStorage.setItem(MIC_KEY, id);
+    const old = tracks.current.mic;
+    if (!inCallRef.current || !old) return;
+    try {
+      const s = await openDevice('audio', id);
+      const next = s.getAudioTracks()[0];
+      next.enabled = old.enabled;
+      old.stop();
+      tracks.current.mic = next; // the transcriber reads tracks.current.mic, so it follows automatically
+      await replaceAll('audio', next);
+      refreshPreview();
+    } catch {
+      toast("Couldn't open that microphone.", 'error');
     }
   };
 
@@ -394,6 +498,13 @@ export function CallProvider({ children }) {
     transcription,
     interim,
     canShareScreen,
+    devices,
+    camId,
+    micId,
+    refreshDevices,
+    switchCamera,
+    switchMic,
+    flipCamera,
     join,
     hangUp,
     toggleMic,

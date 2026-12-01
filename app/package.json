@@ -1,6 +1,6 @@
 {
   "name": "aasiom-table",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Aasiom Table - team chat, documents and meetings",
   "main": "electron/main.cjs",
   "scripts": {
@@ -22,7 +22,6 @@
   "author": "Aasiom",
   "license": "ISC",
   "type": "module",
-  "dependencies": {},
   "devDependencies": {
     "@capacitor/android": "^9.0.0",
     "@capacitor/cli": "^9.0.0",

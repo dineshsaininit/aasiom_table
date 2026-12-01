@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Mic, MicOff, Video, VideoOff, MonitorUp, MonitorX, Hand, SmilePlus, PhoneOff, MessageSquareText, Captions, CaptionsOff,
-  Star, Users, Send, ArrowLeft, ScrollText, Armchair, Radio, X, Monitor, AppWindow,
+  Star, Users, Send, ArrowLeft, ScrollText, Armchair, Radio, X, Monitor, AppWindow, Settings2, SwitchCamera,
 } from 'lucide-react';
 import { useApp } from '../lib/store.jsx';
-import { useCall } from '../lib/call.jsx';
+import { useCall, cameraConstraints } from '../lib/call.jsx';
 import { isDesktop } from '../lib/api.js';
 import { clock, stopwatch } from '../lib/format.js';
 import { useSpeaking } from '../lib/useAudioLevel.js';
@@ -23,7 +23,7 @@ export default function TablePage() {
 
 function Lobby() {
   const { table } = useApp();
-  const { join, joining } = useCall();
+  const { join, joining, camId, refreshDevices } = useCall();
   const navigate = useNavigate();
   const [mic, setMic] = useState(true);
   const [cam, setCam] = useState(true);
@@ -35,11 +35,13 @@ function Lobby() {
     let cancelled = false;
     if (cam) {
       navigator.mediaDevices
-        ?.getUserMedia({ video: { width: 640, height: 400, facingMode: 'user' } })
+        ?.getUserMedia({ video: cameraConstraints(camId) })
+        .catch(() => navigator.mediaDevices.getUserMedia({ video: cameraConstraints('') }))
         .then((s) => {
           if (cancelled) return s.getTracks().forEach((t) => t.stop());
           stream = s;
           setPreviewStream(s);
+          refreshDevices(); // camera names become readable once permission is granted
         })
         .catch(() => setPreviewStream(null));
     } else setPreviewStream(null);
@@ -47,7 +49,7 @@ function Lobby() {
       cancelled = true;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [cam]);
+  }, [cam, camId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.srcObject = previewStream;
@@ -90,6 +92,8 @@ function Lobby() {
             </div>
           </div>
 
+          <DevicePickers />
+
           <button className="btn primary lg block" onClick={sit} disabled={joining}>
             {joining ? <Spinner /> : <><Armchair size={19} /> {table.live ? 'Take a seat' : 'Start the meeting'}</>}
           </button>
@@ -110,6 +114,7 @@ function Room() {
   const [reactOpen, setReactOpen] = useState(false);
   const [picker, setPicker] = useState(false);
   const [highlightOpen, setHighlightOpen] = useState(false);
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const [, tick] = useState(0);
   const lastSeenChat = useRef(entries.filter((e) => e.kind === 'chat').length);
 
@@ -223,6 +228,8 @@ function Room() {
         <div className="dock-group">
           <DockBtn on={local.mic} onClick={call.toggleMic} icon={local.mic ? Mic : MicOff} label={local.mic ? 'Mute' : 'Unmute'} danger={!local.mic} />
           <DockBtn on={local.cam} onClick={call.toggleCam} icon={local.cam ? Video : VideoOff} label={local.cam ? 'Stop video' : 'Start video'} danger={!local.cam} />
+          {local.cam && call.devices.cams.length > 1 && <DockBtn onClick={call.flipCamera} icon={SwitchCamera} label="Flip" className="mobile-only" />}
+          <DockBtn onClick={() => setDevicesOpen(true)} icon={Settings2} label="Devices" className="desktop-only" />
           {call.canShareScreen && <DockBtn on={local.screen} active={local.screen} onClick={share} icon={local.screen ? MonitorX : MonitorUp} label={local.screen ? 'Stop share' : 'Share screen'} />}
         </div>
         <div className="dock-group">
@@ -263,6 +270,11 @@ function Room() {
         </div>
       </footer>
 
+      {devicesOpen && (
+        <Modal title="Camera & microphone" subtitle="Changes apply instantly — nobody gets disconnected." onClose={() => setDevicesOpen(false)}>
+          <DevicePickers />
+        </Modal>
+      )}
       {highlightOpen && (
         <HighlightModal
           onClose={() => setHighlightOpen(false)}
@@ -421,6 +433,44 @@ function SidePanel({ tab, setTab, tiles, onClose }) {
         </form>
       )}
     </aside>
+  );
+}
+
+function DevicePickers() {
+  const { devices, camId, micId, switchCamera, switchMic, preview } = useCall();
+  // Show the camera actually in use (it can differ from the saved choice if that device was unplugged).
+  const activeCam = preview?.getVideoTracks()[0]?.getSettings().deviceId;
+  const camValue = devices.cams.some((c) => c.deviceId === camId) ? camId : activeCam || devices.cams[0]?.deviceId || '';
+  const micValue = devices.mics.some((m) => m.deviceId === micId) ? micId : devices.mics[0]?.deviceId || '';
+  return (
+    <div className="device-pickers">
+      <label className="field">
+        <span>
+          <Video size={13} /> Camera
+        </span>
+        <select value={camValue} onChange={(e) => switchCamera(e.target.value)} disabled={!devices.cams.length}>
+          {!devices.cams.length && <option value="">No camera found</option>}
+          {devices.cams.map((c, i) => (
+            <option key={c.deviceId} value={c.deviceId}>
+              {c.label || `Camera ${i + 1}`}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>
+          <Mic size={13} /> Microphone
+        </span>
+        <select value={micValue} onChange={(e) => switchMic(e.target.value)} disabled={!devices.mics.length}>
+          {!devices.mics.length && <option value="">No microphone found</option>}
+          {devices.mics.map((m, i) => (
+            <option key={m.deviceId} value={m.deviceId}>
+              {m.label || `Microphone ${i + 1}`}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
   );
 }
 
