@@ -1,6 +1,6 @@
 {
   "name": "aasiom-table",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Aasiom Table - team chat, documents and meetings",
   "main": "electron/main.cjs",
   "scripts": {
@@ -69,10 +69,19 @@
     },
     "mac": {
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
       ],
       "category": "public.app-category.business",
       "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Aasiom-Table-${version}-mac.${ext}",
       "extendInfo": {
         "NSCameraUsageDescription": "Aasiom Table uses your camera for meetings.",
         "NSMicrophoneUsageDescription": "Aasiom Table uses your microphone for meetings and transcription."
@@ -85,6 +94,10 @@
       ],
       "category": "Office",
       "icon": "build/icon.png"
+    },
+    "dmg": {
+      "title": "Aasiom Table",
+      "writeUpdateInfo": false
     }
   }
 }

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, desktopCapturer, session, shell, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, session, shell, Notification, systemPreferences } = require('electron');
 const path = require('node:path');
 
 const isDev = !app.isPackaged && process.argv.includes('--dev');
@@ -38,7 +38,16 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // macOS blocks camera/mic for apps until the user allows them; ask up front so meetings just work.
+  if (process.platform === 'darwin') {
+    for (const media of ['microphone', 'camera']) {
+      if (systemPreferences.getMediaAccessStatus(media) !== 'granted') {
+        await systemPreferences.askForMediaAccess(media).catch(() => false);
+      }
+    }
+  }
+
   // Camera, microphone, notifications and screen capture are allowed for the app's own window.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
     cb(['media', 'notifications', 'display-capture', 'clipboard-sanitized-write', 'fullscreen'].includes(permission));
